@@ -20,4 +20,4 @@ jobs:
           LAZ_APP_KEY: ${{ secrets.LAZ_APP_KEY }}
           LAZ_APP_SECRET: ${{ secrets.LAZ_APP_SECRET }}
           LAZ_USER_TOKEN: ${{ secrets.LAZ_USER_TOKEN }}
-        run: python tracker.py
+        run: python -u tracker.py 
