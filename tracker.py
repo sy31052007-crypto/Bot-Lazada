@@ -105,7 +105,7 @@ def get_lazada_product_info(item_id):
     return current_price, aff_link
 
 def get_watchlist():
-    resp = requests.get(SHEET_CSV_URL, timeout=15)
+    resp = requests.get(f"{SHEET_CSV_URL}&_t={int(time.time())}", timeout=15)
     resp.encoding = "utf-8"
     return list(csv.DictReader(io.StringIO(resp.text)))
 
