@@ -105,7 +105,8 @@ def get_lazada_product_info(item_id):
     return current_price, aff_link
 
 def get_watchlist():
-    resp = requests.get(f"{SHEET_CSV_URL}&_t={int(time.time())}", timeout=15)
+    sep = "&" if "?" in SHEET_CSV_URL else "?"
+    resp = requests.get(f"{SHEET_CSV_URL}{sep}_t={int(time.time())}", timeout=15)
     resp.encoding = "utf-8"
     return list(csv.DictReader(io.StringIO(resp.text)))
 
@@ -118,32 +119,39 @@ def send_telegram(text):
     }, timeout=15)
 
 def main():
-    items = get_watchlist()
-    for item in items:
-        name = item.get("Ten_san_pham", "").strip()
-        url = item.get("Link_Lazada", "").strip()
-        target_str = item.get("Gia_muc_tieu", "").strip()
+    alerted = set()
+    # Quét 9 lần, mỗi lần cách nhau 30 giây (tổng ~4 phút cho mỗi phiên 5 phút)
+    for round_idx in range(9):
+        items = get_watchlist()
+        for item in items:
+            name = item.get("Ten_san_pham", "").strip()
+            url = item.get("Link_Lazada", "").strip()
+            target_str = item.get("Gia_muc_tieu", "").strip()
 
-        if not url or not target_str:
-            continue
+            if not url or not target_str or url in alerted:
+                continue
 
-        target_price = int(target_str)
-        try:
-            item_id = extract_item_id(url)
-            current_price, aff_link = get_lazada_product_info(item_id)
-            print(f"[OK] {name}: Hiện tại {current_price:,}đ | Mục tiêu {target_price:,}đ")
+            target_price = int(target_str)
+            try:
+                item_id = extract_item_id(url)
+                current_price, aff_link = get_lazada_product_info(item_id)
+                print(f"[Lần {round_idx + 1}] [OK] {name}: Hiện tại {current_price:,}đ | Mục tiêu {target_price:,}đ")
 
-            if current_price <= target_price:
-                msg = (
-                    f"🔥 <b>KÈO SĂN SALE LAZADA!</b>\n\n"
-                    f"📦 <b>Sản phẩm:</b> {name}\n"
-                    f"💰 <b>Giá hiện tại:</b> <b>{current_price:,}đ</b>\n"
-                    f"🎯 <b>Giá mục tiêu:</b> {target_price:,}đ\n"
-                    f"👉 <a href='{aff_link}'>MUA NGAY (CÓ HOÀN TIỀN AFF)</a>"
-                )
-                send_telegram(msg)
-        except Exception as e:
-            print(f"[LỖI] {name}: {e}")
+                if current_price <= target_price:
+                    msg = (
+                        f"🔥 <b>KÈO SĂN SALE LAZADA!</b>\n\n"
+                        f"📦 <b>Sản phẩm:</b> {name}\n"
+                        f"💰 <b>Giá hiện tại:</b> <b>{current_price:,}đ</b>\n"
+                        f"🎯 <b>Giá mục tiêu:</b> {target_price:,}đ\n"
+                        f"👉 <a href='{aff_link}'>MUA NGAY (CÓ HOÀN TIỀN AFF)</a>"
+                    )
+                    send_telegram(msg)
+                    alerted.add(url)
+            except Exception as e:
+                print(f"[Lần {round_idx + 1}] [LỖI] {name}: {e}")
+
+        if round_idx < 8:
+            time.sleep(30)
 
 if __name__ == "__main__":
     main()
