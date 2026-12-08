@@ -1,7 +1,7 @@
-name: Lazada Price Tracker (Apify)
+name: Lazada Price Tracker
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 jobs:
@@ -17,5 +17,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           CHAT_ID: ${{ secrets.CHAT_ID }}
           SHEET_CSV_URL: ${{ secrets.SHEET_CSV_URL }}
-          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          LAZ_APP_KEY: ${{ secrets.LAZ_APP_KEY }}
+          LAZ_APP_SECRET: ${{ secrets.LAZ_APP_SECRET }}
+          LAZ_USER_TOKEN: ${{ secrets.LAZ_USER_TOKEN }}
         run: python tracker.py
