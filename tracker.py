@@ -75,29 +75,23 @@ def extract_price(product):
 
 def get_lazada_product_info(item_id):
     """Gọi /marketing/product/feed lấy giá và /marketing/product/link lấy link Affiliate."""
-    products = []
-    last_raw = {}
-    for offer_type in ("1", "2"):
-        data = call_lazada_api("/marketing/product/feed", {
-            "offerType": offer_type,
-            "productIds": json.dumps([int(item_id)]),
-            "page": "1",
-            "limit": "10",
-        })
-        last_raw = data
-        res_data = data.get("result", {}).get("data")
-        if res_data is None:
-            res_data = data.get("data")
-        if isinstance(res_data, dict):
-            res_data = res_data.get("list") or res_data.get("products") or res_data.get("items") or []
-        if isinstance(res_data, list) and res_data:
-            products = res_data
-            break
+    data = call_lazada_api("/marketing/product/feed", {
+        "offerType": "1",
+        "productIds": json.dumps([int(item_id)]),
+        "page": "1",
+        "limit": "10",
+    })
+    res_data = data.get("result", {}).get("data")
+    if res_data is None:
+        res_data = data.get("data")
+    if isinstance(res_data, dict):
+        res_data = res_data.get("list") or res_data.get("products") or res_data.get("items") or []
 
-    if not products:
-        raise ValueError(f"Không tìm thấy sản phẩm trên hệ thống Affiliate hoặc lỗi API: {last_raw}")
+    if not isinstance(res_data, list) or not res_data:
+        raise ValueError(f"Link này không tham gia Lazada Affiliate (hoặc sai Item ID): {data}")
 
-    product = products[0]
+    product = res_data[0]
+    
     current_price = extract_price(product)
     if current_price <= 0:
         raise ValueError(f"Không đọc được trường giá trong dữ liệu trả về: {product}")
