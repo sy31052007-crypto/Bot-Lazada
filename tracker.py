@@ -2,17 +2,15 @@ import csv
 import hashlib
 import hmac
 import io
+import json
 import os
 import re
 import time
 import requests
 
-# 3 biến đã có sẵn
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 CHAT_ID = os.environ["CHAT_ID"]
 SHEET_CSV_URL = os.environ["SHEET_CSV_URL"]
-
-# 3 biến sẽ điền sau khi Lazada duyệt Mở API
 LAZ_APP_KEY = os.environ["LAZ_APP_KEY"]
 LAZ_APP_SECRET = os.environ["LAZ_APP_SECRET"]
 LAZ_USER_TOKEN = os.environ["LAZ_USER_TOKEN"]
@@ -38,28 +36,79 @@ def sign_lazada_request(api_path, params):
         hashlib.sha256
     ).hexdigest().upper()
 
-def get_lazada_product_info(item_id):
-    """Gọi API Lazada Affiliate lấy giá thực bán và link tiếp thị liên kết."""
-    api_path = "/marketing/product/detail"
+def call_lazada_api(api_path, extra_params):
     params = {
         "app_key": LAZ_APP_KEY,
         "timestamp": str(int(time.time() * 1000)),
         "sign_method": "sha256",
         "userToken": LAZ_USER_TOKEN,
-        "itemId": str(item_id)
     }
+    params.update(extra_params)
     params["sign"] = sign_lazada_request(api_path, params)
-    
     resp = requests.get(f"{LAZ_API_GATEWAY}{api_path}", params=params, timeout=15)
-    data = resp.json()
-    
-    result = data.get("result", {}).get("data", {})
-    if not result:
-        raise ValueError(f"API Lazada trả về lỗi: {data}")
-        
-    current_price = float(result.get("discountPrice") or result.get("price", 0))
-    aff_link = result.get("promotionLink") or f"https://www.lazada.vn/products/-i{item_id}.html"
-    return int(current_price), aff_link
+    return resp.json()
+
+def get_tracking_link(item_id):
+    """Lấy link Affiliate rút gọn qua /marketing/product/link."""
+    data = call_lazada_api("/marketing/product/link", {"productId": str(item_id)})
+    res = data.get("result", {}).get("data") or data.get("data") or {}
+    if isinstance(res, list) and res:
+        res = res[0]
+    if isinstance(res, dict):
+        return res.get("trackingLink") or res.get("promotionLink")
+    return None
+
+def extract_price(product):
+    """Trích xuất giá bán hiện tại từ dữ liệu sản phẩm trả về."""
+    price_keys = ("discountPrice", "salePrice", "promotionPrice", "price", "originalPrice")
+    for key in price_keys:
+        val = product.get(key)
+        if val not in (None, "", 0, "0"):
+            return int(float(val))
+    skus = product.get("skus") or product.get("skuList") or []
+    if isinstance(skus, list) and skus:
+        for key in price_keys:
+            val = skus[0].get(key)
+            if val not in (None, "", 0, "0"):
+                return int(float(val))
+    return 0
+
+def get_lazada_product_info(item_id):
+    """Gọi /marketing/product/feed lấy giá và /marketing/product/link lấy link Affiliate."""
+    products = []
+    last_raw = {}
+    for offer_type in ("1", "2"):
+        data = call_lazada_api("/marketing/product/feed", {
+            "offerType": offer_type,
+            "productIds": json.dumps([int(item_id)]),
+            "page": "1",
+            "limit": "10",
+        })
+        last_raw = data
+        res_data = data.get("result", {}).get("data")
+        if res_data is None:
+            res_data = data.get("data")
+        if isinstance(res_data, dict):
+            res_data = res_data.get("list") or res_data.get("products") or res_data.get("items") or []
+        if isinstance(res_data, list) and res_data:
+            products = res_data
+            break
+
+    if not products:
+        raise ValueError(f"Không tìm thấy sản phẩm trên hệ thống Affiliate hoặc lỗi API: {last_raw}")
+
+    product = products[0]
+    current_price = extract_price(product)
+    if current_price <= 0:
+        raise ValueError(f"Không đọc được trường giá trong dữ liệu trả về: {product}")
+
+    aff_link = (
+        product.get("promotionLink")
+        or product.get("trackingLink")
+        or get_tracking_link(item_id)
+        or f"https://www.lazada.vn/products/-i{item_id}.html"
+    )
+    return current_price, aff_link
 
 def get_watchlist():
     resp = requests.get(SHEET_CSV_URL, timeout=15)
@@ -80,16 +129,16 @@ def main():
         name = item.get("Ten_san_pham", "").strip()
         url = item.get("Link_Lazada", "").strip()
         target_str = item.get("Gia_muc_tieu", "").strip()
-        
+
         if not url or not target_str:
             continue
-            
+
         target_price = int(target_str)
         try:
             item_id = extract_item_id(url)
             current_price, aff_link = get_lazada_product_info(item_id)
             print(f"[OK] {name}: Hiện tại {current_price:,}đ | Mục tiêu {target_price:,}đ")
-            
+
             if current_price <= target_price:
                 msg = (
                     f"🔥 <b>KÈO SĂN SALE LAZADA!</b>\n\n"
