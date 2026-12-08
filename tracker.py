@@ -19,13 +19,35 @@ LAZ_API_GATEWAY = "https://api.lazada.vn/rest"
 DROP_ALERT_PERCENT = 10.0  # Ngưỡng % giảm đột ngột so với giá ban đầu để tự báo deal
 
 def extract_item_id(url):
-    """Tự động tách Item ID từ link sản phẩm Lazada (ví dụ: ...-i123456789-s98765.html)."""
-    match = re.search(r"-i(\d+)", url)
+    """Tự động tách Item ID từ cả link dài PC lẫn link rút gọn chia sẻ từ app điện thoại."""
+    raw = url.strip()
+    if raw.isdigit():
+        return raw
+
+    # Lọc lấy đường link http/https nếu người dùng dán cả đoạn văn bản chia sẻ từ app Lazada
+    url_match = re.search(r"https?://[^\s]+", raw)
+    clean_url = url_match.group(0) if url_match else raw
+
+    # Kiểm tra nếu link đã chứa sẵn Item ID
+    match = re.search(r"-i(\d+)", clean_url) or re.search(r"[?&]itemId=(\d+)", clean_url)
     if match:
         return match.group(1)
-    if url.strip().isdigit():
-        return url.strip()
-    raise ValueError(f"Không tìm thấy Item ID trong link: {url}")
+
+    # Giải mã link rút gọn trên điện thoại (s.lazada.vn, c.lazada.vn...)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    }
+    resp = requests.get(clean_url, headers=headers, allow_redirects=True, timeout=15)
+    match = re.search(r"-i(\d+)", resp.url) or re.search(r"[?&]itemId=(\d+)", resp.url)
+    if match:
+        return match.group(1)
+
+    # Dự phòng trường hợp Lazada chuyển hướng bằng mã trang web
+    html_match = re.search(r"-i(\d+)-s\d+\.html", resp.text) or re.search(r'"itemId"\s*:\s*"?(\d+)"?', resp.text)
+    if html_match:
+        return html_match.group(1)
+
+    raise ValueError(f"Không tìm thấy Item ID trong link: {clean_url}")
 
 def sign_lazada_request(api_path, params):
     """Tạo chữ ký HMAC-SHA256 theo chuẩn Lazada Open Platform."""
